@@ -32,7 +32,26 @@
 
 ---
 
-## 三、自定义分析专项（`tt.reportAnalytics`）
+## 三、前 3 分钟玩家行为与留存漏斗搭建指南（每个游戏必接）
+
+前 3 分钟流失通常来自三类问题：**没进到界面（加载/隐私卡死）**、**进了界面不知道干嘛（首输入极低或教程卡死）**、**玩起来挫败/卡顿（首关死因集中或帧率过低）**。
+
+### 1. 抖音后台推荐漏斗配置
+在「数据 → 自定义分析 → 漏斗分析」按如下顺序配置核心转化漏斗（建议按 `is_new_user = "true"` 过滤新用户）：
+1. `BootStage`（`stage = "boot_start"`） → 入口激活
+2. `BootStage`（`stage = "first_screen_shown"`） → 成功进到游戏界面
+3. `EarlyAction`（`kind = "first_input"`） → 产生第一次真实触控/点击
+4. `TutorialStep`（`action = "complete"`，或无教程游戏的首局 `LevelStart`） → 跑通首段核心体验
+5. `EarlyCheckpoint`（`checkpoint_sec = 30` → `60` → `120` → `180`） → 前 3 分钟分节点存活率
+
+### 2. 如何定位流失原因
+- **进了界面但 `first_input` 转化低**：检查 `EarlyCheckpoint(checkpoint_sec=10)` 中 `input_cnt = 0` 用户的 `view` 与 `sub_state`，排查是否被开局弹窗/引导遮罩卡住或按钮不可点击。
+- **知道玩家进界面后干了什么**：按 `seq` 串联同一用户的 `EarlyAction`（`arrival` → `first_input` → `tut_step` → `combat_first` → `ui_click` → `modal_open` → `level_result`），即可还原完整前 3 分钟操作动线。
+- **定位切后台/强退瞬间**：重点排查 `EarlyAction(kind="session_hide")` 的 `target`（即当时的 `sub_state`）与 `EarlyCheckpoint` 的 `last_action`、`fps` 分布。
+
+---
+
+## 四、自定义分析专项（`tt.reportAnalytics`）
 
 ### 1. API 约束与清洗规则
 - `eventId`：长度 ≤ 110 字符，建议使用英文大驼峰或下划线风格，须与后台「事件标识」完全一致。
@@ -60,7 +79,7 @@
 
 ---
 
-## 四、联调验证与常见踩坑
+## 五、联调验证与常见踩坑
 
 1. **IDE 预览不支持埋点验证**：抖音开发者工具预览版不会回传到开放平台「埋点验证」，必须上传打包为**测试版 / 审核版 / 线上版**。
 2. **真机实时验证方式**：
@@ -69,3 +88,6 @@
    - 勾选需要验证的事件，在真机触发对应交互，点击刷新查看上报日志（通常有 **2~3 分钟**延迟）。
 3. **正式看板数据延迟**：事件分析与漏斗分析为离线计算，**T+1 天**（通常次日上午）生效。
 4. **宿主识别踩坑**：抖音环境下可能存在 `wx` 兼容对象，判断渠道时必须先判 `tt`（或直接复用 `ChannelCompat.channel === "douyin"`），绝不可先判 `wx`。
+5. **7001 上报切勿绑在直流 `3041` 场景上**：部分三方 ADSDK 只在推荐流直玩（`scene` 尾号 `3041`）时调用 `reportScene(7001)`；游戏侧必须在首屏可交互瞬间对所有普通启动用户无条件调用 `tt.reportScene({ sceneId: 7001 })`（内部按启动单次去重）。
+6. **前 3 分钟检查点严禁用 `clampedDt` 累加**：低帧率机型每帧 `dt` 被截断（如上限 `0.05s`）会导致检查点严重滞后于真实时间；`EarlyCheckpoint` 与 `SessionState(heartbeat)` 必须用 `Date.now()` 计算前台真实时间差（切后台暂停，回前台重置时间戳）。
+7. **防前 3 分钟行为事件刷屏**：`EarlyAction` 必须限制在 `game_ready` 后前 `180` 秒内且单局上限 `80` 条，移动/攻击/技能等高频战斗动作仅上报 `onceKey` 首次事件。
